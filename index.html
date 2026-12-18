@@ -133,7 +133,7 @@
   var DIGITS = '<span class="strip">' + '0123456789'.split('').map(function (n) { return '<i>' + n + '</i>'; }).join('') + '</span>';
 
   // Rolling-digit ticker. Rebuilds only when the digit layout changes; otherwise rolls the changed digits.
-  function odometer(el, n, col) {
+  function odometer(el, n, col, instant) {
     var str = n.toLocaleString();
     var shape = str.replace(/\d/g, '0');
     if (el._shape !== shape) {
@@ -145,6 +145,15 @@
     }
     el.setAttribute('aria-label', str);
     var strips = el.querySelectorAll('.strip'), digits = str.replace(/\D/g, '');
+    if (instant) {
+      for (var j = 0; j < strips.length; j++) {
+        strips[j].style.transition = 'none';
+        strips[j].style.transform = 'translateY(' + (-10 * +digits[j]) + '%)';
+      }
+      void el.offsetHeight;
+      for (var m = 0; m < strips.length; m++) strips[m].style.transition = '';
+      return;
+    }
     requestAnimationFrame(function () {
       for (var i = 0; i < strips.length; i++) {
         strips[i].style.transitionDelay = REDUCED ? '0s' : (col * 90 + i * 70) + 'ms';
@@ -169,11 +178,27 @@
     Object.keys(LIVE_KEYS).forEach(function (k) {
       var next = Math.max(live.shown[k] || 0, live.base[k] + extra);
       if (next !== live.shown[k]) {
-        var firstPaint = !live.shown[k];
+        var el = $('s-' + k), firstPaint = !live.shown[k];
         live.shown[k] = next;
-        odometer($('s-' + k), next, firstPaint ? LIVE_KEYS[k] : 0);
+        if (firstPaint) countUpNumber(el, next, LIVE_KEYS[k]);
+        else if (!el._counting) odometer(el, next, 0);
       }
     });
+  }
+
+  // Page-load count-up: spins 0 → n over ~2s (ease-out), staggered per column, then hands over to the odometer.
+  function countUpNumber(el, n, col) {
+    if (REDUCED) { odometer(el, n, 0, true); return; }
+    var dur = 2000, delay = col * 150, t0 = null;
+    el._counting = true;
+    odometer(el, 0, 0, true);
+    function step(t) {
+      if (t0 === null) t0 = t + delay;
+      var p = Math.max(0, Math.min(1, (t - t0) / dur)), e = 1 - Math.pow(2, -10 * p);
+      odometer(el, p < 1 ? Math.round(n * e) : n, 0, true);
+      if (p < 1) requestAnimationFrame(step); else el._counting = false;
+    }
+    requestAnimationFrame(step);
   }
 
   function fmtRate(r) { return (r === 0 ? '0' : r < 0.01 ? '<0.01' : r.toFixed(r >= 10 ? 0 : r >= 1 ? 1 : 2)) + '% errors'; }
@@ -198,7 +223,11 @@
 
     if (d.lookups) {
       ['hour', 'day', 'week', 'month'].forEach(function (k, i) {
-        if (k === 'hour' || !live.shown[k]) odometer($('s-' + k), Number(d.lookups[k] || 0), i);
+        if (k === 'hour') {
+          var he = $('s-hour');
+          if (he._painted) { if (!he._counting) odometer(he, Number(d.lookups.hour || 0), 0); }
+          else { he._painted = true; countUpNumber(he, Number(d.lookups.hour || 0), 0); }
+        }
         var r = d.lookups.errorRate && d.lookups.errorRate[k], e = $('e-' + k);
         if (r == null) { e.textContent = 'No traffic'; e._v = null; } else countUp(e, r);
         e.style.setProperty('--c', r == null ? 'var(--empty)' : r >= 5 ? 'var(--down)' : r >= 1 ? 'var(--warn)' : 'var(--up)');
