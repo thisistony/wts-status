@@ -52,6 +52,8 @@
   .stat + .stat { padding-left: 20px; border-left: 1px solid var(--line); }
   .stat b { display: block; font-size: clamp(22px, 4vw, 30px); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
   .stat span { font-size: 12px; color: var(--muted); }
+  .stat em { display: block; font-style: normal; font-size: 12px; margin-top: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stat em::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--c, var(--empty)); }
   @media (max-width: 520px) { .stats { grid-template-columns: repeat(2, 1fr); } .stat:nth-child(3) { padding-left: 0; border-left: 0; } .stat:nth-child(n+3) { border-top: 1px solid var(--line); } }
   #tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12px; padding: 6px 9px; border-radius: 6px; opacity: 0; transition: opacity .1s; white-space: nowrap; font-variant-numeric: tabular-nums; }
   footer { margin-top: 64px; font-size: 12px; color: var(--muted); }
@@ -71,12 +73,12 @@
   </div>
 
   <section id="lookups" hidden>
-    <h2>Salaries looked up</h2>
+    <h2>Salaries looked up · error rate</h2>
     <div class="stats">
-      <div class="stat"><b id="s-hour">—</b><span>Last hour</span></div>
-      <div class="stat"><b id="s-day">—</b><span>Last 24 hours</span></div>
-      <div class="stat"><b id="s-week">—</b><span>Last 7 days</span></div>
-      <div class="stat"><b id="s-month">—</b><span>Last 30 days</span></div>
+      <div class="stat"><b id="s-hour">—</b><span>Last hour</span><em id="e-hour">&nbsp;</em></div>
+      <div class="stat"><b id="s-day">—</b><span>Last 24 hours</span><em id="e-day">&nbsp;</em></div>
+      <div class="stat"><b id="s-week">—</b><span>Last 7 days</span><em id="e-week">&nbsp;</em></div>
+      <div class="stat"><b id="s-month">—</b><span>Last 30 days</span><em id="e-month">&nbsp;</em></div>
     </div>
   </section>
 
@@ -128,7 +130,13 @@
     $('sub').textContent = 'Updated ' + ago(d.updatedAt);
 
     if (d.lookups) {
-      ['hour', 'day', 'week', 'month'].forEach(function (k) { $('s-' + k).textContent = Number(d.lookups[k] || 0).toLocaleString(); });
+      ['hour', 'day', 'week', 'month'].forEach(function (k) {
+        $('s-' + k).textContent = Number(d.lookups[k] || 0).toLocaleString();
+        var r = d.lookups.errorRate && d.lookups.errorRate[k], e = $('e-' + k);
+        e.textContent = r == null ? 'No traffic' : (r === 0 ? '0' : r < 0.01 ? '<0.01' : r.toFixed(r >= 10 ? 0 : r >= 1 ? 1 : 2)) + '% errors';
+        e.style.setProperty('--c', r == null ? 'var(--empty)' : r >= 5 ? 'var(--down)' : r >= 1 ? 'var(--warn)' : 'var(--up)');
+        e.title = (d.lookups.failed ? d.lookups.failed[k] : 0) + ' failed lookups (excludes expired or invalid job links)';
+      });
       $('lookups').hidden = false;
     }
 
