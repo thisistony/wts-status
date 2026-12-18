@@ -153,6 +153,29 @@
     });
   }
 
+  // Live ticker: between server refreshes, extrapolate day/week/month totals at the 24h average pace.
+  // Never counts backwards; re-anchors on every refresh.
+  var live = { base: {}, shown: {}, at: 0, rate: 0, timer: null };
+  var LIVE_KEYS = { day: 1, week: 2, month: 3 };
+  function startLive(l) {
+    live.at = l.at ? Date.parse(l.at) : Date.now();
+    live.rate = (l.day || 0) / 86400; // lookups per second
+    Object.keys(LIVE_KEYS).forEach(function (k) { live.base[k] = Number(l[k] || 0); });
+    liveTick(true);
+    if (!live.timer) live.timer = setInterval(liveTick, 1000);
+  }
+  function liveTick(first) {
+    var extra = Math.max(0, Math.floor(((Date.now() - live.at) / 1000) * live.rate));
+    Object.keys(LIVE_KEYS).forEach(function (k) {
+      var next = Math.max(live.shown[k] || 0, live.base[k] + extra);
+      if (next !== live.shown[k]) {
+        var firstPaint = !live.shown[k];
+        live.shown[k] = next;
+        odometer($('s-' + k), next, firstPaint ? LIVE_KEYS[k] : 0);
+      }
+    });
+  }
+
   function fmtRate(r) { return (r === 0 ? '0' : r < 0.01 ? '<0.01' : r.toFixed(r >= 10 ? 0 : r >= 1 ? 1 : 2)) + '% errors'; }
 
   function countUp(el, to) {
@@ -175,13 +198,14 @@
 
     if (d.lookups) {
       ['hour', 'day', 'week', 'month'].forEach(function (k, i) {
-        odometer($('s-' + k), Number(d.lookups[k] || 0), i);
+        if (k === 'hour' || !live.shown[k]) odometer($('s-' + k), Number(d.lookups[k] || 0), i);
         var r = d.lookups.errorRate && d.lookups.errorRate[k], e = $('e-' + k);
         if (r == null) { e.textContent = 'No traffic'; e._v = null; } else countUp(e, r);
         e.style.setProperty('--c', r == null ? 'var(--empty)' : r >= 5 ? 'var(--down)' : r >= 1 ? 'var(--warn)' : 'var(--up)');
         e.title = (d.lookups.failed ? d.lookups.failed[k] : 0) + ' failed lookups (excludes expired or invalid job links)';
       });
       $('lookups').hidden = false;
+      startLive(d.lookups);
     }
 
     var groups = {};
