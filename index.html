@@ -54,6 +54,12 @@
   .stat span { font-size: 12px; color: var(--muted); }
   .stat em { display: block; font-style: normal; font-size: 12px; margin-top: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .stat em::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--c, var(--empty)); }
+  .stat b span { font-size: inherit; color: inherit; }
+  .odo { display: inline-flex; height: 1.15em; line-height: 1.15em; overflow: hidden; vertical-align: top; }
+  .odo .d { display: inline-block; height: 1.15em; overflow: hidden; }
+  .odo .strip { display: flex; flex-direction: column; transition: transform 1.6s cubic-bezier(.16, 1, .3, 1); will-change: transform; }
+  .odo .strip > i, .odo .sep { display: block; height: 1.15em; font-style: normal; font-size: inherit; color: inherit; }
+  @media (prefers-reduced-motion: reduce) { .odo .strip { transition: none; } }
   @media (max-width: 520px) { .stats { grid-template-columns: repeat(2, 1fr); } .stat:nth-child(3) { padding-left: 0; border-left: 0; } .stat:nth-child(n+3) { border-top: 1px solid var(--line); } }
   #tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12px; padding: 6px 9px; border-radius: 6px; opacity: 0; transition: opacity .1s; white-space: nowrap; font-variant-numeric: tabular-nums; }
   footer { margin-top: 64px; font-size: 12px; color: var(--muted); }
@@ -123,6 +129,44 @@
       bars + (foot ? '<div class="meta">' + foot + '</div>' : '') + '</div>';
   }
 
+  var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var DIGITS = '<span class="strip">' + '0123456789'.split('').map(function (n) { return '<i>' + n + '</i>'; }).join('') + '</span>';
+
+  // Rolling-digit ticker. Rebuilds only when the digit layout changes; otherwise rolls the changed digits.
+  function odometer(el, n, col) {
+    var str = n.toLocaleString();
+    var shape = str.replace(/\d/g, '0');
+    if (el._shape !== shape) {
+      el.innerHTML = '<span class="odo" aria-hidden="true">' + str.split('').map(function (c) {
+        return /\d/.test(c) ? '<span class="d">' + DIGITS + '</span>' : '<span class="sep">' + c + '</span>';
+      }).join('') + '</span>';
+      el._shape = shape;
+      void el.offsetHeight; // start every digit at 0, then roll
+    }
+    el.setAttribute('aria-label', str);
+    var strips = el.querySelectorAll('.strip'), digits = str.replace(/\D/g, '');
+    requestAnimationFrame(function () {
+      for (var i = 0; i < strips.length; i++) {
+        strips[i].style.transitionDelay = REDUCED ? '0s' : (col * 90 + i * 70) + 'ms';
+        strips[i].style.transform = 'translateY(' + (-10 * +digits[i]) + '%)';
+      }
+    });
+  }
+
+  function fmtRate(r) { return (r === 0 ? '0' : r < 0.01 ? '<0.01' : r.toFixed(r >= 10 ? 0 : r >= 1 ? 1 : 2)) + '% errors'; }
+
+  function countUp(el, to) {
+    var from = typeof el._v === 'number' ? el._v : 0;
+    el._v = to;
+    if (REDUCED || from === to) { el.textContent = fmtRate(to); return; }
+    var t0 = performance.now(), dur = 1600;
+    (function step(t) {
+      var p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+      el.textContent = fmtRate(p < 1 ? Math.round((from + (to - from) * e) * 100) / 100 : to);
+      if (p < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+
   function render(d) {
     $('headline').textContent = HEAD[d.overall] || HEAD.unknown;
     $('pulse').style.setProperty('--c', COLOR[d.overall] || 'var(--muted)');
@@ -130,10 +174,10 @@
     $('sub').textContent = 'Updated ' + ago(d.updatedAt);
 
     if (d.lookups) {
-      ['hour', 'day', 'week', 'month'].forEach(function (k) {
-        $('s-' + k).textContent = Number(d.lookups[k] || 0).toLocaleString();
+      ['hour', 'day', 'week', 'month'].forEach(function (k, i) {
+        odometer($('s-' + k), Number(d.lookups[k] || 0), i);
         var r = d.lookups.errorRate && d.lookups.errorRate[k], e = $('e-' + k);
-        e.textContent = r == null ? 'No traffic' : (r === 0 ? '0' : r < 0.01 ? '<0.01' : r.toFixed(r >= 10 ? 0 : r >= 1 ? 1 : 2)) + '% errors';
+        if (r == null) { e.textContent = 'No traffic'; e._v = null; } else countUp(e, r);
         e.style.setProperty('--c', r == null ? 'var(--empty)' : r >= 5 ? 'var(--down)' : r >= 1 ? 'var(--warn)' : 'var(--up)');
         e.title = (d.lookups.failed ? d.lookups.failed[k] : 0) + ' failed lookups (excludes expired or invalid job links)';
       });
