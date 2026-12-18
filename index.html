@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>What's the Salary? · Status</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%2316a34a'/></svg>" id="favicon">
+<style>
+  :root {
+    --bg: #fbfbfa; --fg: #111; --muted: #8a8a86; --line: #ececea; --empty: #e6e6e3;
+    --up: #16a34a; --warn: #d97706; --down: #dc2626;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0b0c; --fg: #ededec; --muted: #7d7d79; --line: #1f1f21; --empty: #232325; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased; }
+  main { max-width: 720px; margin: 0 auto; padding: 72px 24px 96px; }
+
+  .brand { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .brand a { color: inherit; text-decoration: none; }
+  .hero { margin: 28px 0 56px; display: flex; align-items: center; gap: 18px; }
+  .pulse { position: relative; width: 14px; height: 14px; flex: none; }
+  .pulse i, .pulse b { position: absolute; inset: 0; border-radius: 50%; background: var(--c, var(--muted)); }
+  .pulse b { animation: ping 2.4s cubic-bezier(0,0,.2,1) infinite; opacity: .5; }
+  @keyframes ping { 75%, 100% { transform: scale(2.6); opacity: 0; } }
+  h1 { font-size: clamp(28px, 5vw, 40px); font-weight: 600; letter-spacing: -.025em; line-height: 1.1; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+
+  section { margin-top: 48px; }
+  h2 { font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+
+  .svc { padding: 22px 0; border-bottom: 1px solid var(--line); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .nm { font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
+  .nm::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--muted)); }
+  .pc { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .pc strong { color: var(--fg); font-weight: 500; }
+  .bars { display: grid; grid-template-columns: repeat(90, 1fr); gap: 2px; height: 28px; margin-top: 14px; }
+  .bars span { border-radius: 1.5px; background: var(--empty); transition: transform .15s; }
+  .bars span:hover { transform: scaleY(1.15); }
+  .meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 8px; font-variant-numeric: tabular-nums; }
+
+  .inc { padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .inc .when { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .none { color: var(--muted); font-size: 14px; padding: 18px 0; }
+
+  #tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12px; padding: 6px 9px; border-radius: 6px; opacity: 0; transition: opacity .1s; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  footer { margin-top: 64px; font-size: 12px; color: var(--muted); }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><a href="https://www.whatsthesalary.com">What's the Salary?</a> · Status</div>
+
+  <div class="hero">
+    <div class="pulse" id="pulse"><b></b><i></i></div>
+    <div>
+      <h1 id="headline">Checking…</h1>
+      <div class="sub" id="sub">&nbsp;</div>
+    </div>
+  </div>
+
+  <div id="groups"></div>
+
+  <section>
+    <h2>Incidents</h2>
+    <div id="incidents"><div class="none">Loading…</div></div>
+  </section>
+
+  <footer>Checked every 5 minutes from AWS Sydney, and independently by updown.io. Times in your local time zone.</footer>
+</main>
+<div id="tip"></div>
+
+<script>
+(function () {
+  var API = 'https://oqw40hhof0.execute-api.ap-southeast-2.amazonaws.com/prodv/status';
+  var COLOR = { up: 'var(--up)', degraded: 'var(--warn)', down: 'var(--down)' };
+  var FAV = { up: '%2316a34a', degraded: '%23d97706', down: '%23dc2626', unknown: '%238a8a86' };
+  var HEAD = { up: 'All systems operational', degraded: 'Partial degradation', down: 'Service disruption', unknown: 'Status unknown' };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+  var pct = function (v) { return v == null ? '—' : (v >= 99.995 ? '100' : v.toFixed(2)) + '%'; };
+  var when = function (iso) { return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  function ago(iso) {
+    var s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+    return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago';
+  }
+  function dur(a, b) {
+    var m = Math.max(1, Math.round(((b ? new Date(b) : new Date()) - new Date(a)) / 60000));
+    return m < 60 ? m + ' min' : m < 1440 ? (m / 60).toFixed(1) + ' h' : (m / 1440).toFixed(1) + ' days';
+  }
+  function barColor(u) { return u == null ? '' : u >= 99.5 ? COLOR.up : u >= 95 ? COLOR.degraded : COLOR.down; }
+
+  function svc(name, status, right, days, foot) {
+    var bars = days ? '<div class="bars">' + days.map(function (d) {
+      var t = d.date + ' · ' + (d.uptime == null ? 'No data' : d.uptime + '% uptime');
+      return '<span data-t="' + esc(t) + '"' + (d.uptime == null ? '' : ' style="background:' + barColor(d.uptime) + '"') + '></span>';
+    }).join('') + '</div>' : '';
+    return '<div class="svc" style="--c:' + (COLOR[status] || 'var(--muted)') + '">' +
+      '<div class="top"><div class="nm">' + esc(name) + '</div><div class="pc">' + right + '</div></div>' +
+      bars + (foot ? '<div class="meta">' + foot + '</div>' : '') + '</div>';
+  }
+
+  function render(d) {
+    $('headline').textContent = HEAD[d.overall] || HEAD.unknown;
+    $('pulse').style.setProperty('--c', COLOR[d.overall] || 'var(--muted)');
+    $('favicon').href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='" + (FAV[d.overall] || FAV.unknown) + "'/></svg>";
+    $('sub').textContent = 'Updated ' + ago(d.updatedAt);
+
+    var groups = {};
+    d.checks.forEach(function (c) { (groups[c.group] = groups[c.group] || []).push(c); });
+    var html = Object.keys(groups).map(function (g) {
+      return '<section><h2>' + esc(g) + '</h2>' + groups[g].map(function (c) {
+        var u = c.uptime || {};
+        var right = '<strong>' + pct(u.d90) + '</strong> uptime';
+        var foot = '<span>90 days ago</span><span>' + esc(c.status === 'up' && c.id !== 'seek' ? (c.ms != null ? c.ms + ' ms' : '') : c.detail) + '</span><span>Today</span>';
+        return svc(c.name, c.status, right, c.days, foot);
+      }).join('') + '</section>';
+    }).join('');
+
+    var ext = d.external && d.external.checks;
+    if (ext && ext.length) {
+      html += '<section><h2>Independent monitor · ' + esc(d.external.source) + '</h2>' + ext.map(function (e) {
+        return svc(e.name, e.status, '<strong>' + pct(e.uptime) + '</strong> 30-day uptime', null,
+          '<span>' + (e.status === 'up' ? 'Up' : 'Down') + ' since ' + esc(when(e.since)) + '</span><span>every ' + esc(e.intervalMin) + ' min</span>');
+      }).join('') + '</section>';
+    }
+    $('groups').innerHTML = html;
+
+    var inc = d.incidents || [];
+    $('incidents').innerHTML = inc.length ? inc.map(function (i) {
+      var st = i.end ? 'up' : i.status;
+      return '<div class="inc" style="--c:' + COLOR[st] + '"><div class="nm">' + esc(i.name) + ' — ' + (i.end ? 'resolved' : 'ongoing') + '</div>' +
+        '<div class="when">' + esc(when(i.start)) + ' · ' + dur(i.start, i.end) + ' · ' + esc(i.detail) + '</div></div>';
+    }).join('') : '<div class="none">No incidents recorded.</div>';
+  }
+
+  function fail() {
+    $('headline').textContent = 'Status unavailable';
+    $('sub').textContent = 'The monitoring API could not be reached.';
+    $('pulse').style.setProperty('--c', 'var(--muted)');
+  }
+
+  function load() {
+    fetch(API, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(render).catch(fail);
+  }
+
+  var tip = $('tip');
+  document.addEventListener('mouseover', function (e) {
+    var t = e.target.getAttribute && e.target.getAttribute('data-t');
+    if (!t) { tip.style.opacity = 0; return; }
+    tip.textContent = t;
+    var r = e.target.getBoundingClientRect();
+    tip.style.left = Math.min(window.innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px';
+    tip.style.top = (r.top - 34) + 'px';
+    tip.style.opacity = 1;
+  });
+
+  load();
+  setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>
