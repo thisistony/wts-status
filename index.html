@@ -250,7 +250,7 @@
 
     var ext = d.external && d.external.checks;
     if (ext && ext.length) {
-      html += '<section><h2>Independent monitor · ' + esc(d.external.source) + '</h2>' + ext.map(function (e) {
+      html += '<section><h2>Website Monitor</h2>' + ext.map(function (e) {
         return svc(e.name, e.status, '<strong>' + pct(e.uptime) + '</strong> 30-day uptime', null,
           '<span>' + (e.status === 'up' ? 'Up' : 'Down') + ' since ' + esc(when(e.since)) + '</span><span>every ' + esc(e.intervalMin) + ' min</span>');
       }).join('') + '</section>';
